@@ -10,21 +10,21 @@ import (
 	"tg-reminder/internal/service"
 )
 
-func prepareRegistration(t *testing.T, step string) (*fakeUserRepo, *service.RegistrationService, int64) {
+func prepareRegistration(t *testing.T, ctx context.Context, step string) (*fakeUserRepo, *service.RegistrationService, int64) {
 	t.Helper()
 	fake := &fakeUserRepo{err: domain.ErrNotFound}
 	svc := service.NewRegistrationService(fake)
 	tgID := int64(12345)
 	switch step {
 	case "name":
-		svc.Start(context.Background(), tgID)
+		svc.Start(ctx, tgID)
 	case "age":
-		svc.Start(context.Background(), tgID)
-		svc.HandleInput(context.Background(), tgID, "Игорь")
+		svc.Start(ctx, tgID)
+		svc.HandleInput(ctx, tgID, "Игорь")
 	case "timezone":
-		svc.Start(context.Background(), tgID)
-		svc.HandleInput(context.Background(), tgID, "Игорь")
-		svc.HandleInput(context.Background(), tgID, "25")
+		svc.Start(ctx, tgID)
+		svc.HandleInput(ctx, tgID, "Игорь")
+		svc.HandleInput(ctx, tgID, "25")
 	default:
 		t.Fatalf("prepareRegistration: неизвестный шаг %q", step)
 	}
@@ -78,7 +78,7 @@ func TestRegistrationService_InputErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fake, svc, tgID := prepareRegistration(t, tt.step)
+			fake, svc, tgID := prepareRegistration(t, ctx, tt.step)
 
 			reply := svc.HandleInput(ctx, tgID, tt.input)
 
@@ -120,22 +120,36 @@ func TestRegistrationService_InputErrors(t *testing.T) {
 }
 
 func TestRegistrationService_CreateErrorOnTimezone(t *testing.T) {
-	fake, svc, tgID := prepareRegistration(t, "timezone")
-	fake.createErr = errors.New("создание пользователя провалилось")
 	ctx := context.Background()
+	fake, svc, tgID := prepareRegistration(t, ctx, "timezone")
+	fake.createErr = errors.New("создание пользователя провалилось")
 	reply := svc.HandleInput(ctx, tgID, "Europe/Moscow")
 	if reply.Text != "Что-то пошло не так, попробуй ещё раз" {
 		t.Fatalf("unexpected error reply: %q", reply.Text)
 	}
-	if len(reply.Options) == 0 {t.Fatal("timezone options should be returned after Create error")}
+	if len(reply.Options) == 0 {
+		t.Fatal("timezone options should be returned after Create error")
+	}
 	fake.createErr = nil
 	reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
-	if reply.Text != "Регистрация завершена!" {t.Fatalf("unexpected success reply: %q", reply.Text)}
-	if fake.createdUser == nil {t.Fatal("user was not created")}
-	if fake.createdUser.TgID != tgID {t.Errorf("unexpected TgID: got %d, want %d", fake.createdUser.TgID, tgID)}
-	if fake.createdUser.Name != "Игорь" {t.Errorf("unexpected name: got %q, want %q", fake.createdUser.Name, "Игорь")}
-	if fake.createdUser.Age != 25 {t.Errorf("unexpected age: got %d, want %d", fake.createdUser.Age, 25)}
-	if fake.createdUser.TimeZone != "Europe/Moscow" {t.Errorf("unexpected timezone: got %q, want %q",fake.createdUser.TimeZone,"Europe/Moscow",)}
+	if reply.Text != "Регистрация завершена!" {
+		t.Fatalf("unexpected success reply: %q", reply.Text)
+	}
+	if fake.createdUser == nil {
+		t.Fatal("user was not created")
+	}
+	if fake.createdUser.TgID != tgID {
+		t.Errorf("unexpected TgID: got %d, want %d", fake.createdUser.TgID, tgID)
+	}
+	if fake.createdUser.Name != "Игорь" {
+		t.Errorf("unexpected name: got %q, want %q", fake.createdUser.Name, "Игорь")
+	}
+	if fake.createdUser.Age != 25 {
+		t.Errorf("unexpected age: got %d, want %d", fake.createdUser.Age, 25)
+	}
+	if fake.createdUser.TimeZone != "Europe/Moscow" {
+		t.Errorf("unexpected timezone: got %q, want %q", fake.createdUser.TimeZone, "Europe/Moscow")
+	}
 }
 
 func TestRegistrationService_FullFlow(t *testing.T) {
