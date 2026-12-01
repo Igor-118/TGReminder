@@ -10,7 +10,7 @@ type fakeUserRepo struct {
 	err         error        // какую ошибку вернуть
 	gotTgID     int64        // сюда метод запишет, с каким tgID его вызвали
 	createdUser *domain.User
-	createError error
+	createErr   error
 }
 
 type fakeReminderRepo struct {
@@ -30,7 +30,7 @@ func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.U
 
 func (f *fakeUserRepo) Create(ctx context.Context, user *domain.User) error {
 	f.createdUser = user
-	return f.createError
+	return f.createErr
 }
 
 func (f *fakeReminderRepo) ListUpcoming(ctx context.Context, userID int64, limit int) ([]domain.Reminder, error) {

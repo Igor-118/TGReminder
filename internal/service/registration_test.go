@@ -12,37 +12,27 @@ import (
 
 func prepareRegistration(t *testing.T, step string) (*fakeUserRepo, *service.RegistrationService, int64) {
 	t.Helper()
-
-	fake := &fakeUserRepo{
-		err: domain.ErrNotFound,
-	}
-
+	fake := &fakeUserRepo{err: domain.ErrNotFound}
 	svc := service.NewRegistrationService(fake)
 	tgID := int64(12345)
-
-	reply := svc.Start(context.Background(), tgID)
-	if reply.Text != "Привет! Как тебя зовут?" {
-		t.Fatalf("unexpected reply: %q", reply.Text)
+	switch step {
+	case "name":
+		svc.Start(context.Background(), tgID)
+	case "age":
+		svc.Start(context.Background(), tgID)
+		svc.HandleInput(context.Background(), tgID, "Игорь")
+	case "timezone":
+		svc.Start(context.Background(), tgID)
+		svc.HandleInput(context.Background(), tgID, "Игорь")
+		svc.HandleInput(context.Background(), tgID, "25")
+	default:
+		t.Fatalf("prepareRegistration: неизвестный шаг %q", step)
 	}
-
-	if step == "age" || step == "timezone" {
-		reply = svc.HandleInput(context.Background(), tgID, "Игорь")
-		if reply.Text != "Сколько тебе лет?" {
-			t.Fatalf("unexpected reply: %q", reply.Text)
-		}
-	}
-
-	if step == "timezone" {
-		reply = svc.HandleInput(context.Background(), tgID, "25")
-		if reply.Text != "Выбери часовой пояс:" {
-			t.Fatalf("unexpected reply: %q", reply.Text)
-		}
-	}
-
 	return fake, svc, tgID
 }
 
 func TestRegistrationService_InputErrors(t *testing.T) {
+	ctx := context.Background()
 	tests := []struct {
 		name  string
 		step  string
@@ -90,41 +80,33 @@ func TestRegistrationService_InputErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fake, svc, tgID := prepareRegistration(t, tt.step)
 
-			reply := svc.HandleInput(context.Background(), tgID, tt.input)
+			reply := svc.HandleInput(ctx, tgID, tt.input)
 
 			if reply.Text != tt.want {
 				t.Fatalf("unexpected reply: got %q, want %q", reply.Text, tt.want)
 			}
-
 			// Проверяем, что состояние не сбросилось.
 			switch tt.step {
 			case "name":
-				reply = svc.HandleInput(context.Background(), tgID, "Игорь")
-
+				reply = svc.HandleInput(ctx, tgID, "Игорь")
 				if reply.Text != "Сколько тебе лет?" {
 					t.Fatalf("unexpected reply after valid name: %q", reply.Text)
 				}
-
 			case "age":
-				reply = svc.HandleInput(context.Background(), tgID, "25")
-
+				reply = svc.HandleInput(ctx, tgID, "25")
 				if reply.Text != "Выбери часовой пояс:" {
 					t.Fatalf("unexpected reply after valid age: %q", reply.Text)
 				}
-
 			case "timezone":
-				reply = svc.HandleInput(context.Background(), tgID, "Europe/Moscow")
-
+				reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
 				if reply.Text != "Регистрация завершена!" {
 					t.Fatalf("unexpected reply after valid timezone: %q", reply.Text)
 				}
 			}
-
 			if tt.step == "timezone" {
 				if fake.createdUser == nil {
 					t.Fatalf("expected Create to be called")
 				}
-
 				if fake.createdUser.Name != "Игорь" {
 					t.Fatalf(
 						"unexpected name: got %q, want %q",
@@ -138,92 +120,43 @@ func TestRegistrationService_InputErrors(t *testing.T) {
 }
 
 func TestRegistrationService_CreateErrorOnTimezone(t *testing.T) {
-	fake := &fakeUserRepo{
-		err:         domain.ErrNotFound,
-		createError: errors.New("создание пользователя провалилось"),
-	}
-
-	svc := service.NewRegistrationService(fake)
+	fake, svc, tgID := prepareRegistration(t, "timezone")
+	fake.createErr = errors.New("создание пользователя провалилось")
 	ctx := context.Background()
-	tgID := int64(12345)
-
-	reply := svc.Start(ctx, tgID)
-	if reply.Text != "Привет! Как тебя зовут?" {
-		t.Fatalf("unexpected start reply: %q", reply.Text)
-	}
-
-	reply = svc.HandleInput(ctx, tgID, "Игорь")
-	if reply.Text != "Сколько тебе лет?" {
-		t.Fatalf("unexpected name reply: %q", reply.Text)
-	}
-
-	reply = svc.HandleInput(ctx, tgID, "25")
-	if reply.Text != "Выбери часовой пояс:" {
-		t.Fatalf("unexpected age reply: %q", reply.Text)
-	}
-
-	reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
-
+	reply := svc.HandleInput(ctx, tgID, "Europe/Moscow")
 	if reply.Text != "Что-то пошло не так, попробуй ещё раз" {
 		t.Fatalf("unexpected error reply: %q", reply.Text)
 	}
-
-	if len(reply.Options) == 0 {
-		t.Fatal("timezone options should be returned after Create error")
-	}
-
-	fake.createError = nil
-
+	if len(reply.Options) == 0 {t.Fatal("timezone options should be returned after Create error")}
+	fake.createErr = nil
 	reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
-
-	if reply.Text != "Регистрация завершена!" {
-		t.Fatalf("unexpected success reply: %q", reply.Text)
-	}
-
-	if fake.createdUser == nil {
-		t.Fatal("user was not created")
-	}
-
-	if fake.createdUser.TgID != tgID {
-		t.Errorf("unexpected TgID: got %d, want %d", fake.createdUser.TgID, tgID)
-	}
-
-	if fake.createdUser.Name != "Игорь" {
-		t.Errorf("unexpected name: got %q, want %q", fake.createdUser.Name, "Игорь")
-	}
-
-	if fake.createdUser.Age != 25 {
-		t.Errorf("unexpected age: got %d, want %d", fake.createdUser.Age, 25)
-	}
-
-	if fake.createdUser.TimeZone != "Europe/Moscow" {
-		t.Errorf(
-			"unexpected timezone: got %q, want %q",
-			fake.createdUser.TimeZone,
-			"Europe/Moscow",
-		)
-	}
+	if reply.Text != "Регистрация завершена!" {t.Fatalf("unexpected success reply: %q", reply.Text)}
+	if fake.createdUser == nil {t.Fatal("user was not created")}
+	if fake.createdUser.TgID != tgID {t.Errorf("unexpected TgID: got %d, want %d", fake.createdUser.TgID, tgID)}
+	if fake.createdUser.Name != "Игорь" {t.Errorf("unexpected name: got %q, want %q", fake.createdUser.Name, "Игорь")}
+	if fake.createdUser.Age != 25 {t.Errorf("unexpected age: got %d, want %d", fake.createdUser.Age, 25)}
+	if fake.createdUser.TimeZone != "Europe/Moscow" {t.Errorf("unexpected timezone: got %q, want %q",fake.createdUser.TimeZone,"Europe/Moscow",)}
 }
 
 func TestRegistrationService_FullFlow(t *testing.T) {
 	fake := &fakeUserRepo{
 		err: domain.ErrNotFound,
 	}
-	service := service.NewRegistrationService(fake)
+	svc := service.NewRegistrationService(fake)
 
 	tgID := int64(12345)
 
-	reply := service.Start(context.Background(), tgID)
+	reply := svc.Start(context.Background(), tgID)
 	if reply.Text != "Привет! Как тебя зовут?" {
 		t.Fatalf("unexpected reply: %q", reply.Text)
 	}
 
-	reply = service.HandleInput(context.Background(), tgID, "Гурбангулы")
+	reply = svc.HandleInput(context.Background(), tgID, "Гурбангулы")
 	if reply.Text != "Сколько тебе лет?" {
 		t.Fatalf("unexpected reply: %q", reply.Text)
 	}
 
-	reply = service.HandleInput(context.Background(), tgID, "99")
+	reply = svc.HandleInput(context.Background(), tgID, "99")
 	if reply.Text != "Выбери часовой пояс:" {
 		t.Fatalf("unexpected reply: %q", reply.Text)
 	}
@@ -232,7 +165,7 @@ func TestRegistrationService_FullFlow(t *testing.T) {
 		t.Fatalf("ожидался часовой пояс, получил пустую строку")
 	}
 
-	reply = service.HandleInput(context.Background(), tgID, "Europe/Moscow")
+	reply = svc.HandleInput(context.Background(), tgID, "Europe/Moscow")
 
 	if reply.Text != "Регистрация завершена!" {
 		t.Fatalf("unexpected reply: %q", reply.Text)
