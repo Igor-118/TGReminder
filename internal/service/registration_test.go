@@ -17,14 +17,32 @@ func prepareRegistration(t *testing.T, ctx context.Context, step string) (*fakeU
 	tgID := int64(12345)
 	switch step {
 	case "name":
-		svc.Start(ctx, tgID)
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
 	case "age":
-		svc.Start(ctx, tgID)
-		svc.HandleInput(ctx, tgID, "Игорь")
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "Игорь")
+		if reply.Text != "Сколько тебе лет?" {
+			t.Fatalf("ожидался шаг age, получили: %q", reply.Text)
+		}
 	case "timezone":
-		svc.Start(ctx, tgID)
-		svc.HandleInput(ctx, tgID, "Игорь")
-		svc.HandleInput(ctx, tgID, "25")
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "Игорь")
+		if reply.Text != "Сколько тебе лет?" {
+			t.Fatalf("ожидался шаг age, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "25")
+		if reply.Text != "Выбери часовой пояс:" {
+			t.Fatalf("ожидался шаг timezone, получили: %q", reply.Text)
+		}
 	default:
 		t.Fatalf("prepareRegistration: неизвестный шаг %q", step)
 	}
@@ -102,6 +120,8 @@ func TestRegistrationService_InputErrors(t *testing.T) {
 				if reply.Text != "Регистрация завершена!" {
 					t.Fatalf("unexpected reply after valid timezone: %q", reply.Text)
 				}
+			default:
+				t.Fatalf("неизвестный шаг %q", tt.step)
 			}
 			if tt.step == "timezone" {
 				if fake.createdUser == nil {
