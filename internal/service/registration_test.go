@@ -4,10 +4,227 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"tg-reminder/internal/domain"
 	"tg-reminder/internal/service"
 )
+
+func prepareRegistration(t *testing.T, ctx context.Context, step string) (*fakeUserRepo, *service.RegistrationService, int64) {
+	t.Helper()
+	fake := &fakeUserRepo{err: domain.ErrNotFound}
+	svc := service.NewRegistrationService(fake)
+	tgID := int64(12345)
+	switch step {
+	case "name":
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
+	case "age":
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "Игорь")
+		if reply.Text != "Сколько тебе лет?" {
+			t.Fatalf("ожидался шаг age, получили: %q", reply.Text)
+		}
+	case "timezone":
+		reply := svc.Start(ctx, tgID)
+		if reply.Text != "Привет! Как тебя зовут?" {
+			t.Fatalf("ожидался шаг name, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "Игорь")
+		if reply.Text != "Сколько тебе лет?" {
+			t.Fatalf("ожидался шаг age, получили: %q", reply.Text)
+		}
+		reply = svc.HandleInput(ctx, tgID, "25")
+		if reply.Text != "Выбери часовой пояс:" {
+			t.Fatalf("ожидался шаг timezone, получили: %q", reply.Text)
+		}
+	default:
+		t.Fatalf("prepareRegistration: неизвестный шаг %q", step)
+	}
+	return fake, svc, tgID
+}
+
+func TestRegistrationService_InputErrors(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name  string
+		step  string
+		input string
+		want  string
+	}{
+		{
+			name:  "пустое имя",
+			step:  "name",
+			input: "",
+			want:  "Имя не может быть пустым",
+		},
+		{
+			name:  "слишком длинное имя",
+			step:  "name",
+			input: strings.Repeat("а", 65),
+			want:  "Имя не должно быть длиннее 64 символов",
+		},
+		{
+			name:  "возраст не число",
+			step:  "age",
+			input: "abc",
+			want:  "Возраст должен быть целым числом от 1 до 120",
+		},
+		{
+			name:  "возраст 0",
+			step:  "age",
+			input: "0",
+			want:  "Возраст должен быть целым числом от 1 до 120",
+		},
+		{
+			name:  "возраст 121",
+			step:  "age",
+			input: "121",
+			want:  "Возраст должен быть целым числом от 1 до 120",
+		},
+		{
+			name:  "неизвестный часовой пояс",
+			step:  "timezone",
+			input: "Europe/Berlin",
+			want:  "Выбери часовой пояс из списка",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake, svc, tgID := prepareRegistration(t, ctx, tt.step)
+
+			reply := svc.HandleInput(ctx, tgID, tt.input)
+
+			if reply.Text != tt.want {
+				t.Fatalf("unexpected reply: got %q, want %q", reply.Text, tt.want)
+			}
+			// Проверяем, что состояние не сбросилось.
+			switch tt.step {
+			case "name":
+				reply = svc.HandleInput(ctx, tgID, "Игорь")
+				if reply.Text != "Сколько тебе лет?" {
+					t.Fatalf("unexpected reply after valid name: %q", reply.Text)
+				}
+			case "age":
+				reply = svc.HandleInput(ctx, tgID, "25")
+				if reply.Text != "Выбери часовой пояс:" {
+					t.Fatalf("unexpected reply after valid age: %q", reply.Text)
+				}
+			case "timezone":
+				reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
+				if reply.Text != "Регистрация завершена!" {
+					t.Fatalf("unexpected reply after valid timezone: %q", reply.Text)
+				}
+			default:
+				t.Fatalf("неизвестный шаг %q", tt.step)
+			}
+			if tt.step == "timezone" {
+				if fake.createdUser == nil {
+					t.Fatalf("expected Create to be called")
+				}
+				if fake.createdUser.Name != "Игорь" {
+					t.Fatalf(
+						"unexpected name: got %q, want %q",
+						fake.createdUser.Name,
+						"Игорь",
+					)
+				}
+			}
+		})
+	}
+}
+
+func TestRegistrationService_CreateErrorOnTimezone(t *testing.T) {
+	ctx := context.Background()
+	fake, svc, tgID := prepareRegistration(t, ctx, "timezone")
+	fake.createErr = errors.New("создание пользователя провалилось")
+	reply := svc.HandleInput(ctx, tgID, "Europe/Moscow")
+	if reply.Text != "Что-то пошло не так, попробуй ещё раз" {
+		t.Fatalf("unexpected error reply: %q", reply.Text)
+	}
+	if len(reply.Options) == 0 {
+		t.Fatal("timezone options should be returned after Create error")
+	}
+	fake.createErr = nil
+	reply = svc.HandleInput(ctx, tgID, "Europe/Moscow")
+	if reply.Text != "Регистрация завершена!" {
+		t.Fatalf("unexpected success reply: %q", reply.Text)
+	}
+	if fake.createdUser == nil {
+		t.Fatal("user was not created")
+	}
+	if fake.createdUser.TgID != tgID {
+		t.Errorf("unexpected TgID: got %d, want %d", fake.createdUser.TgID, tgID)
+	}
+	if fake.createdUser.Name != "Игорь" {
+		t.Errorf("unexpected name: got %q, want %q", fake.createdUser.Name, "Игорь")
+	}
+	if fake.createdUser.Age != 25 {
+		t.Errorf("unexpected age: got %d, want %d", fake.createdUser.Age, 25)
+	}
+	if fake.createdUser.TimeZone != "Europe/Moscow" {
+		t.Errorf("unexpected timezone: got %q, want %q", fake.createdUser.TimeZone, "Europe/Moscow")
+	}
+}
+
+func TestRegistrationService_FullFlow(t *testing.T) {
+	fake := &fakeUserRepo{
+		err: domain.ErrNotFound,
+	}
+	svc := service.NewRegistrationService(fake)
+
+	tgID := int64(12345)
+
+	reply := svc.Start(context.Background(), tgID)
+	if reply.Text != "Привет! Как тебя зовут?" {
+		t.Fatalf("unexpected reply: %q", reply.Text)
+	}
+
+	reply = svc.HandleInput(context.Background(), tgID, "Гурбангулы")
+	if reply.Text != "Сколько тебе лет?" {
+		t.Fatalf("unexpected reply: %q", reply.Text)
+	}
+
+	reply = svc.HandleInput(context.Background(), tgID, "99")
+	if reply.Text != "Выбери часовой пояс:" {
+		t.Fatalf("unexpected reply: %q", reply.Text)
+	}
+
+	if len(reply.Options) == 0 {
+		t.Fatalf("ожидался часовой пояс, получил пустую строку")
+	}
+
+	reply = svc.HandleInput(context.Background(), tgID, "Europe/Moscow")
+
+	if reply.Text != "Регистрация завершена!" {
+		t.Fatalf("unexpected reply: %q", reply.Text)
+	}
+
+	if fake.createdUser == nil {
+		t.Fatalf("Ожидался вызов Create")
+	}
+
+	if fake.createdUser.TgID != tgID {
+		t.Fatalf("ожидалось TgID: получили %d, что хотелось %d", fake.createdUser.TgID, tgID)
+	}
+
+	if fake.createdUser.Name != "Гурбангулы" {
+		t.Fatalf("ожидалось Имя: получили %s, что хотелось %s", fake.createdUser.Name, "Гурбангулы")
+	}
+
+	if fake.createdUser.Age != 99 {
+		t.Fatalf("ожидался Возраст: получили %d, что хотелось %d", fake.createdUser.Age, 99)
+	}
+
+	if fake.createdUser.TimeZone != "Europe/Moscow" {
+		t.Fatalf("ожидался Часовой пояс: получили %s, что хотелось %s", fake.createdUser.TimeZone, "Europe/Moscow")
+	}
+}
 
 func TestRegistrationService_HandleInput(t *testing.T) {
 	tests := []struct {
