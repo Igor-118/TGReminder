@@ -21,7 +21,6 @@ type fakeReminderRepo struct {
 	calledList      bool
 	calledCreate    bool
 	createdReminder *domain.Reminder
-	//для Delete
 	calledDelete bool
 	deleteUserID int64
 	deletedText  string
