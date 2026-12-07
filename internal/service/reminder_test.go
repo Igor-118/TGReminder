@@ -173,18 +173,18 @@ func TestReminderService_Delete(t *testing.T) {
 			}
 
 			if tt.calledDelete {
-				if tt.inputReminder.deleteUserID != tt.wantUserID {
+				if tt.inputReminder.gotDeleteUserID != tt.wantUserID {
 					t.Errorf(
 						"Delete() получил userID %d, ожидали %d",
-						tt.inputReminder.deleteUserID,
+						tt.inputReminder.gotDeleteUserID,
 						tt.wantUserID,
 					)
 				}
 
-				if tt.inputReminder.noteID != tt.wantReminderID {
+				if tt.inputReminder.deleteReminderID != tt.wantReminderID {
 					t.Errorf(
 						"Delete() получил reminderID %d, ожидали %d",
-						tt.inputReminder.noteID,
+						tt.inputReminder.deleteReminderID,
 						tt.wantReminderID,
 					)
 				}

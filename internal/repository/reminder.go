@@ -23,13 +23,13 @@ func (r *ReminderRepository) Delete(ctx context.Context, userID,
 	err := r.pool.QueryRow(ctx, `
         DELETE FROM reminders
 		WHERE dateid = $1 AND user_id = $2 
-		RETURNING description
+		RETURNING coalesce(description, '')
     `, reminderID, userID).Scan(&description)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("delete remind: %w", err)
 	}
 	return description, nil
 }

@@ -34,12 +34,7 @@ const listLimit = 20
 
 func (s *ReminderService) Delete(ctx context.Context, tgID int64, args string) Reply {
 	reminderID, err := strconv.ParseInt(strings.TrimSpace(args), 10, 64)
-	if err != nil {
-		slog.Error("не удалось разобрать ID напоминания",
-			"tgID", tgID,
-			"args", args,
-			"error", err,
-		)
+	if err != nil || reminderID <= 0 {
 		return Reply{
 			Text: "Не понял. Пиши так: /delete 42, номер смотри в /list",
 		}
@@ -79,6 +74,10 @@ func (s *ReminderService) Delete(ctx context.Context, tgID int64, args string) R
 	if description == "" {
 		description = "Без описания"
 	}
+	slog.Info("Напоминание удалено",
+		"reminderID", reminderID,
+		"description", description,
+		"userID", user.ID)
 
 	return Reply{
 		Text: fmt.Sprintf("Удалил #%d: %s", reminderID, description),
@@ -169,7 +168,7 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 				remindAt.Format("02.01.2006 15:04"),
 			)
 		} else {
-			fmt.Fprintf(&builder, "%d. %s — %s\n", reminder.ID,
+			fmt.Fprintf(&builder, "#%d. %s — %s\n", reminder.ID,
 				reminder.Text,
 				remindAt.Format("02.01.2006 15:04"),
 			)
