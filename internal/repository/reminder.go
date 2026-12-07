@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"tg-reminder/internal/domain"
 )
@@ -13,6 +15,23 @@ type ReminderRepository struct {
 
 func NewReminderRepository(pool *pgxpool.Pool) *ReminderRepository {
 	return &ReminderRepository{pool: pool}
+}
+
+func (r *ReminderRepository) Delete(ctx context.Context, userID,
+	reminderID int64) (string, error) {
+	var description string
+	err := r.pool.QueryRow(ctx, `
+        DELETE FROM reminders
+		WHERE dateid = $1 AND user_id = $2 
+		RETURNING description
+    `, reminderID, userID).Scan(&description)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return description, nil
 }
 
 func (r *ReminderRepository) Create(ctx context.Context, rem *domain.Reminder) error {
