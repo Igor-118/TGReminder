@@ -63,6 +63,33 @@ func TestReminderService_Delete(t *testing.T) {
 			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
 		},
 		{
+			name: "отрицательное число",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: false,
+			args:          "-42",
+			calledDelete:  false,
+			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		},
+		{
+			name:          "нулевой ID",
+			inputUser:     &fakeUserRepo{},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: false,
+			args:          "0",
+			calledDelete:  false,
+			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		},
+		{
 			name: "пользователя нет",
 			inputUser: &fakeUserRepo{
 				err: domain.ErrNotFound,
@@ -469,11 +496,13 @@ func TestReminderService_List(t *testing.T) {
 			inputReminder: &fakeReminderRepo{
 				reminders: []domain.Reminder{
 					{
-						Text:     "Сходить в магазин",
+						ID:       42,
+						Text:     "#42 Сходить в магазин",
 						RemindAt: time.Date(2026, 11, 1, 15, 0, 0, 0, time.UTC),
 					},
 					{
-						Text:     "вернуться с магазина",
+						ID:       57,
+						Text:     "#57 вернуться с магазина",
 						RemindAt: time.Date(2026, 11, 2, 16, 0, 0, 0, time.UTC),
 					},
 				},
@@ -481,7 +510,9 @@ func TestReminderService_List(t *testing.T) {
 			tgID:               50,
 			wantUserID:         100,
 			wantReminderCalled: true,
-			want:               []string{"Сходить в магазин", "вернуться с магазина"},
+			want: []string{"#42 Сходить в магазин — 01.11.2026 18:00",
+				"#57 вернуться с магазина — 02.11.2026 19:00",
+				"Удалить: /delete номер"},
 		},
 		{
 			name: "пользователя нет",
@@ -568,6 +599,7 @@ func TestReminderService_List(t *testing.T) {
 			inputReminder: &fakeReminderRepo{
 				reminders: []domain.Reminder{
 					{
+						ID:       43,
 						Text:     "",
 						RemindAt: time.Date(2026, 11, 3, 15, 0, 0, 0, time.UTC),
 					},
@@ -576,9 +608,8 @@ func TestReminderService_List(t *testing.T) {
 			tgID:               57,
 			wantUserID:         100,
 			wantReminderCalled: true,
-			want: []string{
-				"Без описания",
-			},
+			want: []string{"#43. Без описания — 03.11.2026 18:00",
+				"Удалить: /delete номер"},
 		},
 	}
 

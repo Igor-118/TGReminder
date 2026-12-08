@@ -76,8 +76,7 @@ func (s *ReminderService) Delete(ctx context.Context, tgID int64, args string) R
 	}
 	slog.Info("Напоминание удалено",
 		"reminderID", reminderID,
-		"description", description,
-		"userID", user.ID)
+	)
 
 	return Reply{
 		Text: fmt.Sprintf("Удалил #%d: %s", reminderID, description),
@@ -164,7 +163,7 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 	for _, reminder := range reminders {
 		remindAt := reminder.RemindAt.In(loc)
 		if reminder.Text == "" {
-			fmt.Fprintf(&builder, "%d. Без описания — %s\n", reminder.ID,
+			fmt.Fprintf(&builder, "#%d. Без описания — %s\n", reminder.ID,
 				remindAt.Format("02.01.2006 15:04"),
 			)
 		} else {
@@ -173,8 +172,8 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 				remindAt.Format("02.01.2006 15:04"),
 			)
 		}
-
 	}
-
+	// Подсказка по удалению
+	builder.WriteString("\nУдалить: /delete номер")
 	return Reply{Text: builder.String()}
 }
