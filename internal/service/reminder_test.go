@@ -512,7 +512,7 @@ func TestReminderService_List(t *testing.T) {
 			wantReminderCalled: true,
 			want: []string{"#42 Сходить в магазин — 01.11.2026 18:00",
 				"#57 вернуться с магазина — 02.11.2026 19:00",
-				"Удалить: /delete номер"},
+				"Удалить: /delete <номер>"},
 		},
 		{
 			name: "пользователя нет",
@@ -609,7 +609,7 @@ func TestReminderService_List(t *testing.T) {
 			wantUserID:         100,
 			wantReminderCalled: true,
 			want: []string{"#43. Без описания — 03.11.2026 18:00",
-				"Удалить: /delete номер"},
+				"Удалить: /delete <номер>"},
 		},
 	}
 

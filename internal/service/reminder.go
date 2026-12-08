@@ -174,6 +174,6 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 		}
 	}
 	// Подсказка по удалению
-	builder.WriteString("\nУдалить: /delete номер")
+	builder.WriteString("\nУдалить: /delete <номер>")
 	return Reply{Text: builder.String()}
 }
