@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"tg-reminder/internal/domain"
 	"time"
@@ -18,6 +19,7 @@ type ReminderService struct {
 type reminderStore interface {
 	ListUpcoming(ctx context.Context, userID int64, limit int) ([]domain.Reminder, error)
 	Create(ctx context.Context, rem *domain.Reminder) error
+	Delete(ctx context.Context, userID, reminderID int64) (string, error)
 }
 
 func NewReminderService(userRepo userGetter, reminderRepo reminderStore,
@@ -29,6 +31,57 @@ func NewReminderService(userRepo userGetter, reminderRepo reminderStore,
 }
 
 const listLimit = 20
+
+func (s *ReminderService) Delete(ctx context.Context, tgID int64, args string) Reply {
+	reminderID, err := strconv.ParseInt(strings.TrimSpace(args), 10, 64)
+	if err != nil || reminderID <= 0 {
+		return Reply{
+			Text: "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		}
+	}
+
+	user, err := s.userRepo.GetUserByTgID(ctx, tgID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return Reply{
+				Text: "Сначала зарегистрируйся — напиши /start",
+			}
+		}
+
+		slog.Error("не удалось найти пользователя",
+			"tgID", tgID,
+			"error", err,
+		)
+		return errorReply
+	}
+
+	description, err := s.reminderRepo.Delete(ctx, user.ID, reminderID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return Reply{
+				Text: fmt.Sprintf("Напоминание #%d не найдено", reminderID),
+			}
+		}
+
+		slog.Error("не удалось удалить напоминание",
+			"userID", user.ID,
+			"reminderID", reminderID,
+			"error", err,
+		)
+		return errorReply
+	}
+
+	if description == "" {
+		description = "Без описания"
+	}
+	slog.Info("Напоминание удалено",
+		"reminderID", reminderID,
+	)
+
+	return Reply{
+		Text: fmt.Sprintf("Удалил #%d: %s", reminderID, description),
+	}
+}
 
 func (s *ReminderService) Add(ctx context.Context, tgID int64, args string) Reply {
 	user, err := s.userRepo.GetUserByTgID(ctx, tgID)
@@ -107,20 +160,20 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 
 	var builder strings.Builder
 	builder.WriteString("Ближайшие напоминания:\n")
-	for i, reminder := range reminders {
+	for _, reminder := range reminders {
 		remindAt := reminder.RemindAt.In(loc)
 		if reminder.Text == "" {
-			fmt.Fprintf(&builder, "%d. Без описания — %s\n", i+1,
+			fmt.Fprintf(&builder, "#%d. Без описания — %s\n", reminder.ID,
 				remindAt.Format("02.01.2006 15:04"),
 			)
 		} else {
-			fmt.Fprintf(&builder, "%d. %s — %s\n", i+1,
+			fmt.Fprintf(&builder, "#%d. %s — %s\n", reminder.ID,
 				reminder.Text,
 				remindAt.Format("02.01.2006 15:04"),
 			)
 		}
-
 	}
-
+	// Подсказка по удалению
+	builder.WriteString("\nУдалить: /delete <номер>")
 	return Reply{Text: builder.String()}
 }

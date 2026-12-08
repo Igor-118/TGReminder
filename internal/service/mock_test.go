@@ -14,13 +14,18 @@ type fakeUserRepo struct {
 }
 
 type fakeReminderRepo struct {
-	reminders       []domain.Reminder // список событий у возвращенного пользователя
-	err             error             // какую ошибку вернуть
-	gotUserID       int64             // сюда метод запишет, с каким userID его вызвали
-	gotLimit        int
-	calledList      bool
-	calledCreate    bool
-	createdReminder *domain.Reminder
+	reminders        []domain.Reminder // список событий у возвращенного пользователя
+	err              error             // какую ошибку вернуть
+	gotUserID        int64             // сюда метод запишет, с каким userID его вызвали
+	gotLimit         int
+	calledList       bool
+	calledCreate     bool
+	createdReminder  *domain.Reminder
+	calledDelete     bool
+	gotDeleteUserID  int64
+	deletedText      string
+	deleteReminderID int64
+	deleteErr        error
 }
 
 func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.User, error) {
@@ -31,6 +36,13 @@ func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.U
 func (f *fakeUserRepo) Create(ctx context.Context, user *domain.User) error {
 	f.createdUser = user
 	return f.createErr
+}
+
+func (f *fakeReminderRepo) Delete(ctx context.Context, userID, reminderID int64) (string, error) {
+	f.calledDelete = true
+	f.gotDeleteUserID = userID
+	f.deleteReminderID = reminderID
+	return f.deletedText, f.deleteErr
 }
 
 func (f *fakeReminderRepo) ListUpcoming(ctx context.Context, userID int64, limit int) ([]domain.Reminder, error) {

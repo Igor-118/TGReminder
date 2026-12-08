@@ -11,6 +11,223 @@ import (
 	"time"
 )
 
+func TestReminderService_Delete(t *testing.T) {
+	tests := []struct {
+		name           string
+		inputUser      *fakeUserRepo
+		inputReminder  *fakeReminderRepo
+		tgID           int64
+		args           string
+		wantUserID     int64
+		wantReminderID int64
+		calledDelete   bool
+		want           string
+		calledGetUser  bool
+	}{
+		{
+			name: "заметка успешно удалена",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				deletedText: "I'd stab my anus with a fork — 12.12.2026 15:00",
+			},
+			tgID:           50,
+			calledGetUser:  true,
+			args:           "15",
+			wantUserID:     100,
+			calledDelete:   true,
+			wantReminderID: 15,
+			want:           "Удалил #15:" + " I'd stab my anus with a fork — 12.12.2026 15:00",
+		},
+		{
+			name: "неправильный формат",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: false,
+			args:          "молоко",
+			calledDelete:  false,
+			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		},
+		{
+			name: "отрицательное число",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: false,
+			args:          "-42",
+			calledDelete:  false,
+			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		},
+		{
+			name:          "нулевой ID",
+			inputUser:     &fakeUserRepo{},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: false,
+			args:          "0",
+			calledDelete:  false,
+			want:          "Не понял. Пиши так: /delete 42, номер смотри в /list",
+		},
+		{
+			name: "пользователя нет",
+			inputUser: &fakeUserRepo{
+				err: domain.ErrNotFound,
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			calledGetUser: true,
+			args:          "15",
+			calledDelete:  false,
+			want:          "Сначала зарегистрируйся — напиши /start",
+		},
+		{
+			name: "Напоминание не найдено",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				deleteErr: domain.ErrNotFound,
+			},
+			tgID:           50,
+			calledGetUser:  true,
+			args:           "15",
+			wantUserID:     100,
+			calledDelete:   true,
+			wantReminderID: 15,
+			want:           "Напоминание #15 не найдено",
+		},
+		{
+			name: "Ошибка удаления",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				deleteErr: errors.New("ошибка базы данных"),
+			},
+			tgID:           50,
+			calledGetUser:  true,
+			args:           "15",
+			wantUserID:     100,
+			calledDelete:   true,
+			wantReminderID: 15,
+			want:           "Что-то пошло не так, попробуй позже",
+		},
+		{
+			name: "ошибка обёрнута",
+			inputUser: &fakeUserRepo{
+				err: fmt.Errorf("get user: %w", domain.ErrNotFound),
+			},
+			inputReminder: &fakeReminderRepo{},
+			calledGetUser: true,
+			tgID:          50,
+			args:          "15",
+			calledDelete:  false,
+			want:          "Сначала зарегистрируйся — напиши /start",
+		},
+		{
+			name: "Без описания",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				deletedText: "",
+			},
+			tgID:           50,
+			calledGetUser:  true,
+			args:           "15",
+			wantUserID:     100,
+			calledDelete:   true,
+			wantReminderID: 15,
+			want:           "Удалил #15: Без описания",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			reminderService := service.NewReminderService(tt.inputUser, tt.inputReminder)
+			got := reminderService.Delete(ctx, tt.tgID, tt.args)
+			if tt.calledGetUser && tt.inputUser.gotTgID != tt.tgID {
+				t.Errorf(
+					"GetUserByTgID() получил ID %d, ожидали %d",
+					tt.inputUser.gotTgID,
+					tt.tgID,
+				)
+			}
+
+			if tt.inputReminder.calledDelete != tt.calledDelete {
+				t.Errorf(
+					"Delete() called = %v, ожидали %v",
+					tt.inputReminder.calledDelete,
+					tt.calledDelete,
+				)
+			}
+
+			if tt.calledDelete {
+				if tt.inputReminder.gotDeleteUserID != tt.wantUserID {
+					t.Errorf(
+						"Delete() получил userID %d, ожидали %d",
+						tt.inputReminder.gotDeleteUserID,
+						tt.wantUserID,
+					)
+				}
+
+				if tt.inputReminder.deleteReminderID != tt.wantReminderID {
+					t.Errorf(
+						"Delete() получил reminderID %d, ожидали %d",
+						tt.inputReminder.deleteReminderID,
+						tt.wantReminderID,
+					)
+				}
+			}
+
+			if got.Text != tt.want {
+				t.Errorf(
+					"Delete().Text = %q, ожидали %q",
+					got.Text, tt.want,
+				)
+			}
+
+		})
+	}
+}
+
 func TestReminderService_Add(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Moscow")
 	if err != nil {
@@ -279,11 +496,13 @@ func TestReminderService_List(t *testing.T) {
 			inputReminder: &fakeReminderRepo{
 				reminders: []domain.Reminder{
 					{
-						Text:     "Сходить в магазин",
+						ID:       42,
+						Text:     "#42 Сходить в магазин",
 						RemindAt: time.Date(2026, 11, 1, 15, 0, 0, 0, time.UTC),
 					},
 					{
-						Text:     "вернуться с магазина",
+						ID:       57,
+						Text:     "#57 вернуться с магазина",
 						RemindAt: time.Date(2026, 11, 2, 16, 0, 0, 0, time.UTC),
 					},
 				},
@@ -291,7 +510,9 @@ func TestReminderService_List(t *testing.T) {
 			tgID:               50,
 			wantUserID:         100,
 			wantReminderCalled: true,
-			want:               []string{"Сходить в магазин", "вернуться с магазина"},
+			want: []string{"#42 Сходить в магазин — 01.11.2026 18:00",
+				"#57 вернуться с магазина — 02.11.2026 19:00",
+				"Удалить: /delete <номер>"},
 		},
 		{
 			name: "пользователя нет",
@@ -378,6 +599,7 @@ func TestReminderService_List(t *testing.T) {
 			inputReminder: &fakeReminderRepo{
 				reminders: []domain.Reminder{
 					{
+						ID:       43,
 						Text:     "",
 						RemindAt: time.Date(2026, 11, 3, 15, 0, 0, 0, time.UTC),
 					},
@@ -386,9 +608,8 @@ func TestReminderService_List(t *testing.T) {
 			tgID:               57,
 			wantUserID:         100,
 			wantReminderCalled: true,
-			want: []string{
-				"Без описания",
-			},
+			want: []string{"#43. Без описания — 03.11.2026 18:00",
+				"Удалить: /delete <номер>"},
 		},
 	}
 

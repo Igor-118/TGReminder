@@ -55,6 +55,9 @@ func (b *Bot) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 		reply = b.reminders.Add(ctx, id, commandText)
 	case "start":
 		reply = b.registration.Start(ctx, id)
+	case "delete":
+		commandText := update.Message.CommandArguments()
+		reply = b.reminders.Delete(ctx, id, commandText)
 	default:
 		reply = b.registration.HandleInput(ctx, id, text)
 	}
