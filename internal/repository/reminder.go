@@ -17,6 +17,20 @@ func NewReminderRepository(pool *pgxpool.Pool) *ReminderRepository {
 	return &ReminderRepository{pool: pool}
 }
 
+func (r *ReminderRepository) Update(ctx context.Context, rem *domain.Reminder) error {
+	newrow, err := r.pool.Exec(ctx, `
+        UPDATE reminders SET description = $1, time_announce = $2
+		WHERE dateid = $3 AND user_id = $4
+    `, rem.Text, rem.RemindAt, rem.ID, rem.UserID)
+	if err != nil {
+		return fmt.Errorf("update reminder: %w", err)
+	}
+	if newrow.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func (r *ReminderRepository) Delete(ctx context.Context, userID,
 	reminderID int64) (string, error) {
 	var description string
