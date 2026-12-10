@@ -27,7 +27,7 @@ type fakeReminderRepo struct {
 	deletedText      string
 	deleteReminderID int64
 	deleteErr        error
-	updateReminder   *domain.Reminder
+	updatedReminder  *domain.Reminder
 	calledUpdate     bool
 	updateErr        error
 }
@@ -45,7 +45,7 @@ func (f *fakeUserRepo) Create(ctx context.Context, user *domain.User) error {
 
 func (f *fakeReminderRepo) Update(ctx context.Context, rem *domain.Reminder) error {
 	f.calledUpdate = true
-	f.updateReminder = rem
+	f.updatedReminder = rem
 	return f.updateErr
 }
 

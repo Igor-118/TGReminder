@@ -33,7 +33,33 @@ func NewReminderService(userRepo userGetter, reminderRepo reminderStore,
 
 const listLimit = 20
 
+func reminderParseError(err error, user *domain.User, args string) Reply {
+	switch {
+	case errors.Is(err, errTooLong):
+		return Reply{Text: "Текст слишком длинный"}
+	case errors.Is(err, errEmptyText):
+		return Reply{Text: "Пустой текст в напоминании"}
+	case errors.Is(err, errInPast):
+		return Reply{Text: "Нельзя создать напоминание в прошлом"}
+	case errors.Is(err, errBadFormat):
+		return Reply{
+			Text: "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+		}
+	default:
+		slog.Error("не удалось считать строку", "userID", user.ID, "args", args, "error", err)
+		return errorReply
+	}
+}
+
 func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Reply {
+	parts := strings.SplitN(strings.TrimSpace(args), " ", 2)
+	if len(parts) != 2 {
+		return Reply{Text: "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст"}
+	}
+	reminderID, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || reminderID <= 0 {
+		return Reply{Text: "Неверный номер напоминания"}
+	}
 	user, err := s.userRepo.GetUserByTgID(ctx, tgID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -54,32 +80,9 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 		return errorReply
 	}
 	nowInZone := time.Now().In(loc)
-	parts := strings.SplitN(strings.TrimSpace(args), " ", 2)
-	if len(parts) != 2 {
-		return Reply{Text: "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст"}
-	}
-
-	reminderID, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || reminderID <= 0 {
-		return Reply{Text: "Неверный номер напоминания"}
-	}
 	remindAt, text, err := parseReminder(parts[1], nowInZone, loc)
 	if err != nil {
-		switch {
-		case errors.Is(err, errTooLong):
-			return Reply{Text: "Текст слишком длинный"}
-		case errors.Is(err, errEmptyText):
-			return Reply{Text: "Пустой текст в напоминании"}
-		case errors.Is(err, errInPast):
-			return Reply{Text: "Нельзя создать напоминание в прошлом"}
-		case errors.Is(err, errBadFormat):
-			return Reply{
-				Text: "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
-			}
-		default:
-			slog.Error("не удалось считать строку", "userID", user.ID, "args", args, "error", err)
-			return errorReply
-		}
+		return reminderParseError(err, user, parts[1])
 	}
 	reminder := &domain.Reminder{
 		ID:       reminderID,
@@ -87,6 +90,7 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 		Text:     text,
 		RemindAt: remindAt,
 	}
+
 	err = s.reminderRepo.Update(ctx, reminder)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -174,21 +178,7 @@ func (s *ReminderService) Add(ctx context.Context, tgID int64, args string) Repl
 	nowInZone := time.Now().In(loc)
 	remindAt, text, err := parseReminder(args, nowInZone, loc)
 	if err != nil {
-		switch {
-		case errors.Is(err, errTooLong):
-			return Reply{Text: "Текст слишком длинный"}
-		case errors.Is(err, errEmptyText):
-			return Reply{Text: "Пустой текст в напоминании"}
-		case errors.Is(err, errInPast):
-			return Reply{Text: "Нельзя создать напоминание в прошлом"}
-		case errors.Is(err, errBadFormat):
-			return Reply{
-				Text: "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
-			}
-		default:
-			slog.Error("не удалось считать строку", "userID", user.ID, "args", args, "error", err)
-			return errorReply
-		}
+		return reminderParseError(err, user, args)
 	}
 	reminder := &domain.Reminder{
 		UserID:   user.ID,
@@ -249,5 +239,6 @@ func (s *ReminderService) List(ctx context.Context, tgID int64) Reply {
 	}
 	// Подсказка по удалению
 	builder.WriteString("\nУдалить: /delete <номер>")
+	builder.WriteString("\nРедактировать заметку: /edit <номер> <дата> <время> <новый текст>")
 	return Reply{Text: builder.String()}
 }
