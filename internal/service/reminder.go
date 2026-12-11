@@ -33,20 +33,32 @@ func NewReminderService(userRepo userGetter, reminderRepo reminderStore,
 
 const listLimit = 20
 
-func reminderParseError(err error, user *domain.User, args string) Reply {
+func parseReminderID(value string) (int64, error) {
+	reminderID, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if reminderID <= 0 {
+		return 0, errors.New("invalid reminder ID")
+	}
+
+	return reminderID, nil
+}
+
+func reminderParseError(err error, userID int64, args string) Reply {
 	switch {
 	case errors.Is(err, errTooLong):
-		return Reply{Text: "Текст слишком длинный"}
+		return Reply{Text: "Слишком длинный текст напоминания"}
 	case errors.Is(err, errEmptyText):
 		return Reply{Text: "Пустой текст в напоминании"}
 	case errors.Is(err, errInPast):
-		return Reply{Text: "Нельзя создать напоминание в прошлом"}
+		return Reply{Text: "Это время уже прошло"}
 	case errors.Is(err, errBadFormat):
 		return Reply{
-			Text: "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			Text: fmt.Sprintf("Неверный формат. Используй: %s", args),
 		}
 	default:
-		slog.Error("не удалось считать строку", "userID", user.ID, "args", args, "error", err)
+		slog.Error("ошибка обработки напоминания", "userID", userID, "args", args, "error", err)
 		return errorReply
 	}
 }
@@ -56,8 +68,8 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 	if len(parts) != 2 {
 		return Reply{Text: "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст"}
 	}
-	reminderID, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || reminderID <= 0 {
+	reminderID, err := parseReminderID(parts[0])
+	if err != nil {
 		return Reply{Text: "Неверный номер напоминания"}
 	}
 	user, err := s.userRepo.GetUserByTgID(ctx, tgID)
@@ -82,7 +94,7 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 	nowInZone := time.Now().In(loc)
 	remindAt, text, err := parseReminder(parts[1], nowInZone, loc)
 	if err != nil {
-		return reminderParseError(err, user, parts[1])
+		return reminderParseError(err, user.ID, "ДД.ММ.ГГГГ ЧЧ:ММ текст")
 	}
 	reminder := &domain.Reminder{
 		ID:       reminderID,
@@ -111,11 +123,9 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 }
 
 func (s *ReminderService) Delete(ctx context.Context, tgID int64, args string) Reply {
-	reminderID, err := strconv.ParseInt(strings.TrimSpace(args), 10, 64)
-	if err != nil || reminderID <= 0 {
-		return Reply{
-			Text: "Не понял. Пиши так: /delete 42, номер смотри в /list",
-		}
+	reminderID, err := parseReminderID(args)
+	if err != nil {
+		return Reply{Text: "Не понял. Пиши так: /delete 42, номер смотри в /list"}
 	}
 
 	user, err := s.userRepo.GetUserByTgID(ctx, tgID)
@@ -178,7 +188,7 @@ func (s *ReminderService) Add(ctx context.Context, tgID int64, args string) Repl
 	nowInZone := time.Now().In(loc)
 	remindAt, text, err := parseReminder(args, nowInZone, loc)
 	if err != nil {
-		return reminderParseError(err, user, args)
+		return reminderParseError(err, user.ID, "ДД.ММ.ГГГГ ЧЧ:ММ текст")
 	}
 	reminder := &domain.Reminder{
 		UserID:   user.ID,
