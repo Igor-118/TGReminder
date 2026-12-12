@@ -6,11 +6,12 @@ import (
 )
 
 type fakeUserRepo struct {
-	user        *domain.User // какого пользователя вернуть
-	err         error        // какую ошибку вернуть
-	gotTgID     int64        // сюда метод запишет, с каким tgID его вызвали
-	createdUser *domain.User
-	createErr   error
+	user          *domain.User // какого пользователя вернуть
+	err           error        // какую ошибку вернуть
+	gotTgID       int64        // сюда метод запишет, с каким tgID его вызвали
+	createdUser   *domain.User
+	createErr     error
+	calledGetUser bool
 }
 
 type fakeReminderRepo struct {
@@ -26,9 +27,13 @@ type fakeReminderRepo struct {
 	deletedText      string
 	deleteReminderID int64
 	deleteErr        error
+	updatedReminder  *domain.Reminder
+	calledUpdate     bool
+	updateErr        error
 }
 
 func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.User, error) {
+	f.calledGetUser = true
 	f.gotTgID = tgID
 	return f.user, f.err
 }
@@ -36,6 +41,12 @@ func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.U
 func (f *fakeUserRepo) Create(ctx context.Context, user *domain.User) error {
 	f.createdUser = user
 	return f.createErr
+}
+
+func (f *fakeReminderRepo) Update(ctx context.Context, rem *domain.Reminder) error {
+	f.calledUpdate = true
+	f.updatedReminder = rem
+	return f.updateErr
 }
 
 func (f *fakeReminderRepo) Delete(ctx context.Context, userID, reminderID int64) (string, error) {
