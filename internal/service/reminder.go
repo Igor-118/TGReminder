@@ -45,7 +45,7 @@ func parseReminderID(value string) (int64, error) {
 	return reminderID, nil
 }
 
-func reminderParseError(err error, userID int64, args string) Reply {
+func reminderParseError(err error, userID int64, args string, usage string) Reply {
 	switch {
 	case errors.Is(err, errTooLong):
 		return Reply{Text: "Слишком длинный текст напоминания"}
@@ -55,7 +55,7 @@ func reminderParseError(err error, userID int64, args string) Reply {
 		return Reply{Text: "Это время уже прошло"}
 	case errors.Is(err, errBadFormat):
 		return Reply{
-			Text: fmt.Sprintf("Неверный формат. Используй: %s", args),
+			Text: fmt.Sprintf("Неверный формат. Используй: %s", usage),
 		}
 	default:
 		slog.Error("ошибка обработки напоминания", "userID", userID, "args", args, "error", err)
@@ -94,7 +94,7 @@ func (s *ReminderService) Edit(ctx context.Context, tgID int64, args string) Rep
 	nowInZone := time.Now().In(loc)
 	remindAt, text, err := parseReminder(parts[1], nowInZone, loc)
 	if err != nil {
-		return reminderParseError(err, user.ID, "ДД.ММ.ГГГГ ЧЧ:ММ текст")
+		return reminderParseError(err, user.ID, parts[1], "/edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст")
 	}
 	reminder := &domain.Reminder{
 		ID:       reminderID,
@@ -188,7 +188,7 @@ func (s *ReminderService) Add(ctx context.Context, tgID int64, args string) Repl
 	nowInZone := time.Now().In(loc)
 	remindAt, text, err := parseReminder(args, nowInZone, loc)
 	if err != nil {
-		return reminderParseError(err, user.ID, "ДД.ММ.ГГГГ ЧЧ:ММ текст")
+		return reminderParseError(err, user.ID, args, "/remind ДД.ММ.ГГГГ ЧЧ:ММ текст")
 	}
 	reminder := &domain.Reminder{
 		UserID:   user.ID,
@@ -201,7 +201,7 @@ func (s *ReminderService) Add(ctx context.Context, tgID int64, args string) Repl
 		return errorReply
 	}
 	return Reply{
-		Text: fmt.Sprintf("Напомню %s: %s", reminder.RemindAt.Format("02.01.2006 в 15:04"),
+		Text: fmt.Sprintf("Напомню: %s %s", reminder.RemindAt.Format("02.01.2006 15:04"),
 			reminder.Text),
 	}
 }

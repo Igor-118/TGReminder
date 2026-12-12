@@ -11,34 +11,25 @@ import (
 	"time"
 )
 
-func gotFutureTime(t *testing.T) time.Time {
-	t.Helper()
-	loc, err := time.LoadLocation("Europe/Moscow")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return time.Now().
-		In(loc).
-		Add(24 * time.Hour).
-		Truncate(time.Minute)
-}
+const inputLayout = "02.01.2006 15:04"
 
-func gotPastTime(t *testing.T) time.Time {
+func testTime(t *testing.T, offset time.Duration) time.Time {
 	t.Helper()
 
 	loc, err := time.LoadLocation("Europe/Moscow")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return time.Now().
 		In(loc).
-		Add(-24 * time.Hour).
+		Add(offset).
 		Truncate(time.Minute)
 }
 
 func TestReminderService_Edit(t *testing.T) {
-	future := gotFutureTime(t)
-	past := gotPastTime(t)
+	future := testTime(t, 24*time.Hour)
+	past := testTime(t, -24*time.Hour)
 	tests := []struct {
 		name           string
 		inputUser      *fakeUserRepo
@@ -65,7 +56,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder:  &fakeReminderRepo{},
 			tgID:           50,
-			args:           "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			wantText:       "I pooped on the table, la, la-la",
 			wantTime:       future,
 			wantUserID:     100,
@@ -74,7 +65,7 @@ func TestReminderService_Edit(t *testing.T) {
 			calledGetUser:  true,
 			want: fmt.Sprintf(
 				"Отредактировал #15: I pooped on the table, la, la-la — %s",
-				future.Format("02.01.2006 15:04"),
+				future.Format(inputLayout),
 			),
 		},
 		{
@@ -89,7 +80,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "15 " + past.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:          "15 " + past.Format(inputLayout) + " I pooped on the table, la, la-la",
 			calledUpdate:  false,
 			calledGetUser: true,
 			want:          "Это время уже прошло",
@@ -106,7 +97,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table",
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table",
 			calledUpdate:  false,
 			calledGetUser: true,
 			want:          "Что-то пошло не так, попробуй позже",
@@ -140,7 +131,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "-999 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:          "-999 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			calledUpdate:  false,
 			calledGetUser: false,
 			want:          "Неверный номер напоминания",
@@ -157,7 +148,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "0 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:          "0 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			calledUpdate:  false,
 			calledGetUser: false,
 			want:          "Неверный номер напоминания",
@@ -169,7 +160,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			calledUpdate:  false,
 			calledGetUser: true,
 			want:          "Сначала зарегистрируйся — напиши /start",
@@ -188,7 +179,7 @@ func TestReminderService_Edit(t *testing.T) {
 				updateErr: domain.ErrNotFound,
 			},
 			tgID:           50,
-			args:           "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			wantText:       "I pooped on the table, la, la-la",
 			wantTime:       future,
 			wantUserID:     100,
@@ -211,7 +202,7 @@ func TestReminderService_Edit(t *testing.T) {
 				updateErr: errors.New("ошибка базы данных"),
 			},
 			tgID:           50,
-			args:           "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			wantText:       "I pooped on the table, la, la-la",
 			wantTime:       future,
 			wantUserID:     100,
@@ -227,7 +218,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "15 " + future.Format("02.01.2006 15:04") + " I pooped on the table, la, la-la",
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
 			calledUpdate:  false,
 			calledGetUser: true,
 			want:          "Сначала зарегистрируйся — напиши /start",
@@ -244,7 +235,7 @@ func TestReminderService_Edit(t *testing.T) {
 			},
 			inputReminder: &fakeReminderRepo{},
 			tgID:          50,
-			args:          "15 " + future.Format("02.01.2006 15:04"),
+			args:          "15 " + future.Format(inputLayout),
 			calledUpdate:  false,
 			calledGetUser: true,
 			want:          "Пустой текст в напоминании",
@@ -264,7 +255,7 @@ func TestReminderService_Edit(t *testing.T) {
 			args:          "15 99.99.2027 15:00 I pooped on the table",
 			calledUpdate:  false,
 			calledGetUser: true,
-			want:          "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:          "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 	}
 	for _, tt := range tests {
@@ -549,8 +540,8 @@ func TestReminderService_Delete(t *testing.T) {
 }
 
 func TestReminderService_Add(t *testing.T) {
-	future := gotFutureTime(t)
-	past := gotPastTime(t)
+	future := testTime(t, 24*time.Hour)
+	past := testTime(t, -24*time.Hour)
 
 	tests := []struct {
 		name               string
@@ -580,10 +571,9 @@ func TestReminderService_Add(t *testing.T) {
 			wantReminderCalled: true,
 			wantReminderText:   "Сходить в магазин",
 			wantRemindAt:       future,
-			args:               future.Format("02.01.2006 15:04") + " Сходить в магазин",
-			want: "Напомню " +
-				future.Format("02.01.2006 в 15:04") +
-				": Сходить в магазин",
+			args:               future.Format(inputLayout) + " Сходить в магазин",
+			want: "Напомню: " +
+				future.Format(inputLayout) + " Сходить в магазин",
 		},
 		{
 			name: "пустой текст в напоминании",
@@ -598,7 +588,7 @@ func TestReminderService_Add(t *testing.T) {
 			inputReminder:      &fakeReminderRepo{},
 			tgID:               51,
 			wantReminderCalled: false,
-			args:               future.Format("02.01.2006 15:04"),
+			args:               future.Format(inputLayout),
 			want:               "Пустой текст в напоминании",
 		},
 		{
@@ -655,7 +645,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "32.12.2027 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат месяца",
@@ -671,7 +661,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.121.2027 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат года",
@@ -687,7 +677,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.12.20271 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат времени",
@@ -703,7 +693,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.12.2027 25:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "дата в прошлом",
@@ -717,7 +707,7 @@ func TestReminderService_Add(t *testing.T) {
 			},
 			inputReminder:      &fakeReminderRepo{},
 			tgID:               55,
-			args:               past.Format("02.01.2006 15:04") + " Сходить в магазин",
+			args:               past.Format(inputLayout) + " Сходить в магазин",
 			wantReminderCalled: false,
 			want:               "Это время уже прошло",
 		},
