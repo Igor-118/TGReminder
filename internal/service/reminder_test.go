@@ -11,6 +11,317 @@ import (
 	"time"
 )
 
+const inputLayout = "02.01.2006 15:04"
+
+func testTime(t *testing.T, offset time.Duration) time.Time {
+	t.Helper()
+
+	loc, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return time.Now().
+		In(loc).
+		Add(offset).
+		Truncate(time.Minute)
+}
+
+func TestReminderService_Edit(t *testing.T) {
+	future := testTime(t, 24*time.Hour)
+	past := testTime(t, -24*time.Hour)
+	tests := []struct {
+		name           string
+		inputUser      *fakeUserRepo
+		inputReminder  *fakeReminderRepo
+		tgID           int64
+		args           string
+		wantUserID     int64
+		wantReminderID int64
+		calledUpdate   bool
+		calledGetUser  bool
+		wantText       string
+		wantTime       time.Time
+		want           string
+	}{
+		{
+			name: "заметка успешно изменена",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder:  &fakeReminderRepo{},
+			tgID:           50,
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			wantText:       "I pooped on the table, la, la-la",
+			wantTime:       future,
+			wantUserID:     100,
+			wantReminderID: 15,
+			calledUpdate:   true,
+			calledGetUser:  true,
+			want: fmt.Sprintf(
+				"Отредактировал #15: I pooped on the table, la, la-la — %s",
+				future.Format(inputLayout),
+			),
+		},
+		{
+			name: "дата в прошлом",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 " + past.Format(inputLayout) + " I pooped on the table, la, la-la",
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Это время уже прошло",
+		},
+		{
+			name: "неправильный часовой пояс",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Mars/Olympus",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table",
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Что-то пошло не так, попробуй позже",
+		},
+		{
+			name: "неправильный формат",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15",
+			calledUpdate:  false,
+			calledGetUser: false,
+			want:          "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст",
+		},
+		{
+			name: "отрицательное число",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "-999 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			calledUpdate:  false,
+			calledGetUser: false,
+			want:          "Неверный номер напоминания",
+		},
+		{
+			name: "нулевой ID",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "0 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			calledUpdate:  false,
+			calledGetUser: false,
+			want:          "Неверный номер напоминания",
+		},
+		{
+			name: "пользователя нет",
+			inputUser: &fakeUserRepo{
+				err: domain.ErrNotFound,
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Сначала зарегистрируйся — напиши /start",
+		},
+		{
+			name: "Напоминание не найдено",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				updateErr: domain.ErrNotFound,
+			},
+			tgID:           50,
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			wantText:       "I pooped on the table, la, la-la",
+			wantTime:       future,
+			wantUserID:     100,
+			wantReminderID: 15,
+			calledUpdate:   true,
+			calledGetUser:  true,
+			want:           "Напоминание #15 не найдено",
+		},
+		{
+			name: "Ошибка обновления",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{
+				updateErr: errors.New("ошибка базы данных"),
+			},
+			tgID:           50,
+			args:           "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			wantText:       "I pooped on the table, la, la-la",
+			wantTime:       future,
+			wantUserID:     100,
+			wantReminderID: 15,
+			calledUpdate:   true,
+			calledGetUser:  true,
+			want:           "Что-то пошло не так, попробуй позже",
+		},
+		{
+			name: "Ошибка обёрнута",
+			inputUser: &fakeUserRepo{
+				err: fmt.Errorf("get user: %w", domain.ErrNotFound),
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 " + future.Format(inputLayout) + " I pooped on the table, la, la-la",
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Сначала зарегистрируйся — напиши /start",
+		},
+		{
+			name: "Без описания",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 " + future.Format(inputLayout),
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Пустой текст в напоминании",
+		},
+		{
+			name: "неправильная дата",
+			inputUser: &fakeUserRepo{
+				user: &domain.User{
+					ID:       100,
+					Name:     "Бурмалда",
+					Age:      228,
+					TimeZone: "Europe/Moscow",
+				},
+			},
+			inputReminder: &fakeReminderRepo{},
+			tgID:          50,
+			args:          "15 99.99.2027 15:00 I pooped on the table",
+			calledUpdate:  false,
+			calledGetUser: true,
+			want:          "Неверный формат. Используй: /edit 42 ДД.ММ.ГГГГ ЧЧ:ММ текст",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			reminderService := service.NewReminderService(tt.inputUser, tt.inputReminder)
+			got := reminderService.Edit(ctx, tt.tgID, tt.args)
+			if tt.calledGetUser && tt.inputUser.gotTgID != tt.tgID {
+				t.Errorf(
+					"GetUserByTgID() получил ID %d, ожидали %d",
+					tt.inputUser.gotTgID,
+					tt.tgID,
+				)
+			}
+			if tt.inputUser.calledGetUser != tt.calledGetUser {
+				t.Errorf(
+					"GetUserByTgID() called = %v, ожидали %v",
+					tt.inputUser.calledGetUser,
+					tt.calledGetUser,
+				)
+			}
+			if tt.inputReminder.calledUpdate != tt.calledUpdate {
+				t.Errorf(
+					"Update() called = %v, ожидали %v",
+					tt.inputReminder.calledUpdate,
+					tt.calledUpdate,
+				)
+			}
+
+			if tt.calledUpdate {
+				gotReminder := tt.inputReminder.updatedReminder
+
+				if gotReminder == nil {
+					t.Fatal("Update() получил nil вместо напоминания")
+				}
+
+				if gotReminder.ID != tt.wantReminderID {
+					t.Errorf("Update() получил ID %d, ожидали %d",
+						gotReminder.ID, tt.wantReminderID)
+				}
+
+				if gotReminder.UserID != tt.wantUserID {
+					t.Errorf("Update() получил userID %d, ожидали %d",
+						gotReminder.UserID, tt.wantUserID)
+				}
+				if gotReminder.Text != tt.wantText {
+					t.Errorf("Update() получил Text %q, ожидали %q",
+						gotReminder.Text, tt.wantText)
+				}
+				if !gotReminder.RemindAt.Equal(tt.wantTime) {
+					t.Errorf("Update() получил RemindAt %v, ожидали %v",
+						gotReminder.RemindAt, tt.wantTime)
+				}
+			}
+
+			if got.Text != tt.want {
+				t.Errorf(
+					"Edit() вернул Text = %q, ожидали %q",
+					got.Text, tt.want,
+				)
+			}
+
+		})
+	}
+}
+
 func TestReminderService_Delete(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -229,15 +540,8 @@ func TestReminderService_Delete(t *testing.T) {
 }
 
 func TestReminderService_Add(t *testing.T) {
-	loc, err := time.LoadLocation("Europe/Moscow")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	future := time.Now().
-		In(loc).
-		Add(24 * time.Hour).
-		Truncate(time.Minute)
+	future := testTime(t, 24*time.Hour)
+	past := testTime(t, -24*time.Hour)
 
 	tests := []struct {
 		name               string
@@ -267,10 +571,9 @@ func TestReminderService_Add(t *testing.T) {
 			wantReminderCalled: true,
 			wantReminderText:   "Сходить в магазин",
 			wantRemindAt:       future,
-			args:               future.Format("02.01.2006 15:04") + " Сходить в магазин",
-			want: "Напомню " +
-				future.Format("02.01.2006 в 15:04") +
-				": Сходить в магазин",
+			args:               future.Format(inputLayout) + " Сходить в магазин",
+			want: "Напомню: " +
+				future.Format(inputLayout) + " Сходить в магазин",
 		},
 		{
 			name: "пустой текст в напоминании",
@@ -285,7 +588,7 @@ func TestReminderService_Add(t *testing.T) {
 			inputReminder:      &fakeReminderRepo{},
 			tgID:               51,
 			wantReminderCalled: false,
-			args:               "12.12.2027 15:00",
+			args:               future.Format(inputLayout),
 			want:               "Пустой текст в напоминании",
 		},
 		{
@@ -342,7 +645,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "32.12.2027 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат месяца",
@@ -358,7 +661,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.121.2027 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат года",
@@ -374,7 +677,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.12.20271 15:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "неверный формат времени",
@@ -390,7 +693,7 @@ func TestReminderService_Add(t *testing.T) {
 			tgID:               51,
 			wantReminderCalled: false,
 			args:               "12.12.2027 25:00 текст",
-			want:               "Неверный формат. Используй: ДД.ММ.ГГГГ ЧЧ:ММ текст",
+			want:               "Неверный формат. Используй: /remind ДД.ММ.ГГГГ ЧЧ:ММ текст",
 		},
 		{
 			name: "дата в прошлом",
@@ -404,9 +707,9 @@ func TestReminderService_Add(t *testing.T) {
 			},
 			inputReminder:      &fakeReminderRepo{},
 			tgID:               55,
-			args:               "01.01.2026 15:00 Сходить в магазин",
+			args:               past.Format(inputLayout) + " Сходить в магазин",
 			wantReminderCalled: false,
-			want:               "Нельзя создать напоминание в прошлом",
+			want:               "Это время уже прошло",
 		},
 	}
 
