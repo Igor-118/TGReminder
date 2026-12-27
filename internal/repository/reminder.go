@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"tg-reminder/internal/domain"
+	"time"
 )
 
 type ReminderRepository struct {
@@ -17,9 +18,59 @@ func NewReminderRepository(pool *pgxpool.Pool) *ReminderRepository {
 	return &ReminderRepository{pool: pool}
 }
 
+func (r *ReminderRepository) ListDue(ctx context.Context, now time.Time, limit int) ([]domain.DueReminder, error) {
+	rows, err := r.pool.Query(ctx, `
+        SELECT  r.dateid, u.tg_id, coalesce(r.description, '')
+        FROM reminders r
+		JOIN users u ON u.id = r.user_id
+        WHERE r.sent_at IS NULL
+          AND r.time_announce <= $1
+        ORDER BY r.time_announce ASC
+        LIMIT $2
+    `, now, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list due reminders: %w", err)
+	}
+	defer rows.Close()
+	reminders := make([]domain.DueReminder, 0)
+
+	for rows.Next() {
+		var reminder domain.DueReminder
+
+		err := rows.Scan(
+			&reminder.ID,
+			&reminder.TgID,
+			&reminder.Text,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("scan due reminder: %w", err)
+		}
+
+		reminders = append(reminders, reminder)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate due reminders: %w", err)
+	}
+
+	return reminders, nil
+}
+
+func (r *ReminderRepository) MarkSent(ctx context.Context, reminderID int64) error {
+	_, err := r.pool.Exec(ctx, `
+        UPDATE reminders
+        SET sent_at = NOW()
+        WHERE dateid = $1
+    `, reminderID)
+	if err != nil {
+		return fmt.Errorf("mark reminder as sent: %w", err)
+	}
+
+	return nil
+}
+
 func (r *ReminderRepository) Update(ctx context.Context, rem *domain.Reminder) error {
 	tag, err := r.pool.Exec(ctx, `
-        UPDATE reminders SET description = $1, time_announce = $2
+        UPDATE reminders SET description = $1, time_announce = $2, sent_at = NULL
 		WHERE dateid = $3 AND user_id = $4
     `, rem.Text, rem.RemindAt, rem.ID, rem.UserID)
 	if err != nil {

@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"tg-reminder/internal/domain"
+	"time"
 )
 
 type fakeUserRepo struct {
@@ -30,6 +31,53 @@ type fakeReminderRepo struct {
 	updatedReminder  *domain.Reminder
 	calledUpdate     bool
 	updateErr        error
+}
+
+type fakeDueStore struct {
+	reminders  []domain.DueReminder
+	listErr    error
+	gotNow     time.Time
+	calledList bool
+	markedIDs  []int64
+	markErr    map[int64]error
+	limit      int
+}
+
+type fakeSender struct {
+	sentMessages []sentMessage
+	sendErr      map[int64]error
+}
+
+type sentMessage struct {
+	chatID int64
+	text   string
+}
+
+func (f *fakeDueStore) ListDue(ctx context.Context, now time.Time, limit int) ([]domain.DueReminder, error) {
+	f.calledList = true
+	f.limit = limit
+	f.gotNow = now
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.reminders, nil
+}
+
+func (f *fakeDueStore) MarkSent(ctx context.Context, reminderID int64) error {
+	f.markedIDs = append(f.markedIDs, reminderID)
+	return f.markErr[reminderID]
+}
+
+func (f *fakeSender) SendText(chatID int64, text string) error {
+	if err := f.sendErr[chatID]; err != nil {
+		return err
+	}
+	f.sentMessages = append(f.sentMessages, sentMessage{
+		chatID: chatID,
+		text:   text,
+	})
+
+	return nil
 }
 
 func (f *fakeUserRepo) GetUserByTgID(ctx context.Context, tgID int64) (*domain.User, error) {

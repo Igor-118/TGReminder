@@ -10,3 +10,9 @@ type Reminder struct {
 	Text     string    // description
 	RemindAt time.Time // time_announce
 }
+
+type DueReminder struct {
+	ID   int64 // reminders.dateid
+	TgID int64 // users.tg_id — куда отправлять
+	Text string
+}
