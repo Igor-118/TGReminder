@@ -199,6 +199,9 @@ func TestNotifier_SendDue(t *testing.T) {
 					tt.now,
 				)
 			}
+			if tt.inputDueStore.limit != 100 {
+				t.Errorf("limit = %v, want %v", tt.inputDueStore.limit, 100)
+			}
 		})
 	}
 }

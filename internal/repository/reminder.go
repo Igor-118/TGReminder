@@ -24,8 +24,8 @@ func (r *ReminderRepository) ListDue(ctx context.Context, now time.Time, limit i
         FROM reminders r
 		JOIN users u ON u.id = r.user_id
         WHERE r.sent_at IS NULL
-          AND time_announce <= $1
-        ORDER BY time_announce ASC
+          AND r.time_announce <= $1
+        ORDER BY r.time_announce ASC
         LIMIT $2
     `, now, limit)
 	if err != nil {
@@ -70,7 +70,7 @@ func (r *ReminderRepository) MarkSent(ctx context.Context, reminderID int64) err
 
 func (r *ReminderRepository) Update(ctx context.Context, rem *domain.Reminder) error {
 	tag, err := r.pool.Exec(ctx, `
-        UPDATE reminders SET description = $1, time_announce = $2
+        UPDATE reminders SET description = $1, time_announce = $2, sent_at = NULL
 		WHERE dateid = $3 AND user_id = $4
     `, rem.Text, rem.RemindAt, rem.ID, rem.UserID)
 	if err != nil {

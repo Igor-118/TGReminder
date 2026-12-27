@@ -40,6 +40,7 @@ type fakeDueStore struct {
 	calledList bool
 	markedIDs  []int64
 	markErr    map[int64]error
+	limit      int
 }
 
 type fakeSender struct {
@@ -54,6 +55,7 @@ type sentMessage struct {
 
 func (f *fakeDueStore) ListDue(ctx context.Context, now time.Time, limit int) ([]domain.DueReminder, error) {
 	f.calledList = true
+	f.limit = limit
 	f.gotNow = now
 	if f.listErr != nil {
 		return nil, f.listErr
